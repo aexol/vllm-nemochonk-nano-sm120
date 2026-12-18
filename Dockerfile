@@ -51,9 +51,13 @@ RUN set -eux; \
       python3 -m pip install --no-cache-dir -e '.[runai]' --no-build-isolation
 
 # Fail the build unless the installed vLLM is the fork's tree and its patched
-# capability gate accepts an SM120 device capability.
+# capability gate accepts an SM120 device capability. The editable install puts
+# the fork's source tree in place of the base image's installed package, so the
+# compiled CUDA extensions must have been extracted from the precompiled wheel
+# into that same tree; a source tree without them cannot serve.
 RUN set -eux; \
     python3 - <<'PY'
+import importlib
 import os
 
 import vllm
@@ -65,6 +69,27 @@ from vllm.platforms.interface import DeviceCapability
 root = os.path.dirname(vllm.__file__)
 print("vllm package root:", root)
 assert root.startswith("/opt/vllm-nemochonk/"), root
+
+extensions = sorted(
+    os.path.relpath(os.path.join(base, name), root)
+    for base, _, names in os.walk(root)
+    for name in names
+    if name.endswith(".so")
+)
+print(f"compiled extensions ({len(extensions)}):")
+for path in extensions:
+    print("  " + path)
+for required in (
+    "_C.abi3.so",
+    "cumem_allocator.abi3.so",
+    "spinloop.abi3.so",
+    "fs_io_C.abi3.so",
+):
+    assert required in extensions, required
+try:
+    print("vllm._C imported:", importlib.import_module("vllm._C"))
+except Exception as exc:  # noqa: BLE001
+    print("vllm._C import failed:", repr(exc))
 
 for major in (9, 10, 12):
     assert MistralSparseMQABackend.supports_compute_capability(

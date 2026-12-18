@@ -83,13 +83,29 @@ jobs:
           # and stops with RuntimeError on such a host. Check the installed
           # package, its patched capability gate and its version instead.
           docker run --rm -i --entrypoint python3 "$IMAGE" - <<'PY'
+          import os
+
           import vllm
           import vllm.models.mistral.mistral_large5.nvidia.sparse_mqa as m
           from vllm.platforms.interface import DeviceCapability as cap
 
-          print("vllm", vllm.__version__, vllm.__file__)
-          assert "/opt/vllm-nemochonk/" in vllm.__file__, vllm.__file__
+          root = os.path.dirname(vllm.__file__)
+          print("vllm", vllm.__version__, root)
+          assert root.startswith("/opt/vllm-nemochonk/"), root
+
+          # The editable install replaced the base image's installed package, so
+          # the compiled CUDA extensions must sit in the fork's tree as well.
+          extensions = sorted(
+              name
+              for base, _, names in os.walk(root)
+              for name in names
+              if name.endswith(".so")
+          )
+          print("compiled extensions:", len(extensions))
+          for required in ("_C.abi3.so", "cumem_allocator.abi3.so"):
+              assert required in extensions, (required, extensions)
+
           assert m.MistralSparseMQABackend.supports_compute_capability(cap(12, 0))
           assert not m.MistralSparseMQABackend.supports_compute_capability(cap(11, 0))
-          print("sm120 gate ok")
+          print("extensions and sm120 gate ok")
           PY
