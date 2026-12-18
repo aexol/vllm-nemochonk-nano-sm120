@@ -70,11 +70,26 @@ jobs:
           # A provenance manifest turns every pushed tag into a multi-manifest
           # reference, which some container pullers resolve incorrectly.
           provenance: false
-      - name: Verify the published image starts
+      - name: Verify the published image
         env:
           IMAGE: ${{ steps.image.outputs.commit_tag }}
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
-          docker run --rm "$IMAGE" --version
-          docker run --rm --entrypoint python3 "$IMAGE" -c "import vllm.models.mistral.mistral_large5.nvidia.sparse_mqa as m; from vllm.platforms.interface import DeviceCapability as C; assert m.MistralSparseMQABackend.supports_compute_capability(C(12, 0)); print('sm120 gate ok')"
+          # The base image's entrypoint must survive the overlay.
+          test "$(docker inspect --format '{{json .Config.Entrypoint}}' "$IMAGE")" = '["vllm","serve"]'
+          # A hosted runner has no GPU, and every `vllm` CLI invocation builds the
+          # serve argument parser before dispatching, which infers a device type
+          # and stops with RuntimeError on such a host. Check the installed
+          # package, its patched capability gate and its version instead.
+          docker run --rm -i --entrypoint python3 "$IMAGE" - <<'PY'
+          import vllm
+          import vllm.models.mistral.mistral_large5.nvidia.sparse_mqa as m
+          from vllm.platforms.interface import DeviceCapability as cap
+
+          print("vllm", vllm.__version__, vllm.__file__)
+          assert "/opt/vllm-nemochonk/" in vllm.__file__, vllm.__file__
+          assert m.MistralSparseMQABackend.supports_compute_capability(cap(12, 0))
+          assert not m.MistralSparseMQABackend.supports_compute_capability(cap(11, 0))
+          print("sm120 gate ok")
+          PY
