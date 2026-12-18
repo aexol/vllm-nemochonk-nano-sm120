@@ -102,7 +102,13 @@ jobs:
               if name.endswith(".so")
           )
           print("compiled extensions:", len(extensions))
-          for required in ("_C.abi3.so", "cumem_allocator.abi3.so"):
+          # The CUDA platform imports the ABI-stable pair; this nightly ships no
+          # plain vllm._C, so that name must not be required here.
+          for required in (
+              "_C_stable_libtorch.abi3.so",
+              "_moe_C_stable_libtorch.abi3.so",
+              "cumem_allocator.abi3.so",
+          ):
               assert required in extensions, (required, extensions)
 
           assert m.MistralSparseMQABackend.supports_compute_capability(cap(12, 0))

@@ -79,17 +79,24 @@ extensions = sorted(
 print(f"compiled extensions ({len(extensions)}):")
 for path in extensions:
     print("  " + path)
+# The CUDA platform imports _C_stable_libtorch and _moe_C_stable_libtorch; this
+# nightly ships no plain vllm._C, so requiring that name would be wrong.
 for required in (
-    "_C.abi3.so",
+    "_C_stable_libtorch.abi3.so",
+    "_moe_C_stable_libtorch.abi3.so",
     "cumem_allocator.abi3.so",
     "spinloop.abi3.so",
     "fs_io_C.abi3.so",
+    "vllm_flash_attn/_vllm_fa2_C.abi3.so",
 ):
     assert required in extensions, required
 try:
-    print("vllm._C imported:", importlib.import_module("vllm._C"))
+    print(
+        "vllm._C_stable_libtorch imported:",
+        importlib.import_module("vllm._C_stable_libtorch"),
+    )
 except Exception as exc:  # noqa: BLE001
-    print("vllm._C import failed:", repr(exc))
+    print("vllm._C_stable_libtorch import failed:", repr(exc))
 
 for major in (9, 10, 12):
     assert MistralSparseMQABackend.supports_compute_capability(
